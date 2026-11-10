@@ -227,9 +227,14 @@
     - ironic-config
     - ironic-pxe-filter
 
-- name: Including ironic_deploy_image tasks
-  ansible.builtin.include_tasks: ironic_deploy_image.yml
-  args:
+- name: Including openstack_resource role
+  vars:
+    openstack_resources_setup_host: "{{ ironic_service_setup_host }}"
+    openstack_resources_python_interpreter: "{{ ironic_service_setup_host_python_interpreter }}"
+    openstack_resources_image:
+      images: "{{ ironic_deploy_image_list + ironic_extra_deploy_image_list }}"
+  ansible.builtin.include_role:
+    name: openstack.osa.openstack_resources
     apply:
       tags:
         - ironic-deploy-image
