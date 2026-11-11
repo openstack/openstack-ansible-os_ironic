@@ -25,6 +25,9 @@ enabled_management_interfaces = {{ filtered_ironic_drivers | json_query('[*].man
 enabled_power_interfaces = {{ filtered_ironic_drivers | json_query('[*].power') | unique | join(',') }}
 enabled_console_interfaces = {{ filtered_ironic_drivers | json_query('[*].console') | unique | join(',') }}
 enabled_raid_interfaces = {{ filtered_ironic_drivers | json_query('[*].raid') | unique | join(',') }}
+{% if ironic_auto_discovery_enabled | bool %}
+default_inspect_interface = agent
+{% endif %}
 
 # rbac
 rbac_service_role_elevated_access = {{ ironic_service_role_elevated_access }}
@@ -35,6 +38,12 @@ rbac_service_project_name = {{ ironic_service_project_name }}
 [amt]
 
 [api]
+
+[auto_discovery]
+enabled = {{ ironic_auto_discovery_enabled | bool }}
+{% if ironic_auto_discovery_enabled | bool %}
+driver = {{ ironic_auto_discovery_driver }}
+{% endif %}
 
 [conductor]
 {% if ironic_standalone | bool %}
@@ -65,8 +74,8 @@ erase_devices_priority = {{ ironic_erase_devices_priority }}
 {% if not ironic_standalone | bool %}
 object_store_endpoint_type = {{ ironic_swift_url_endpoint_type }}
 {% endif %}
-{% if ironic_enable_web_server_for_images | bool %}
-http_root ={{ ironic_http_root }}
+{% if (ironic_enable_web_server_for_images | bool) or (ironic_ipxe_enabled | bool) %}
+http_root = {{ ironic_http_root }}
 http_url = {{ ironic_http_url }}
 {% endif %}
 
@@ -101,17 +110,20 @@ use_web_server_for_images = True
 {% endif %}
 
 [inspector]
-{% if  ironic_services['ironic-api']['group'] in group_names %}
-auth_type = {{ ironic_keystone_auth_plugin }}
-auth_url = {{ keystone_service_adminuri }}
-insecure = {{ keystone_service_internaluri_insecure | bool }}
-password = {{ ironic_inspector_service_password  }}
-project_domain_name = {{ ironic_inspector_service_domain_id }}
-project_name ={{ ironic_inspector_service_project_name }}
-user_domain_name = {{ ironic_inspector_service_domain_id }}
-username = {{ ironic_inspector_service_user_name }}
-valid_interfaces = {{ ironic_inspector_valid_interfaces }}
+add_ports = {{ ironic_inspector_add_ports }}
+keep_ports = {{ ironic_inspector_keep_ports }}
+require_managed_boot = {{ ironic_inspector_require_managed_boot | bool }}
+{% if ironic_inspector_hooks is defined %}
+hooks = {{ ironic_inspector_hooks }}
+{% elif ironic_inspector_processing_hooks is defined %}
+hooks = {{ ironic_inspector_processing_hooks }}
 {% endif %}
+{% if ironic_inspection_extra_kernel_params | length > 0 %}
+extra_kernel_params = {{ ironic_inspection_extra_kernel_params }}
+{% endif %}
+
+[inventory]
+data_backend = {{ ironic_inventory_data_backend }}
 
 [ipmi]
 
@@ -215,12 +227,18 @@ pxe_bootfile_name = undionly.kpxe
 uefi_ipxe_bootfile_name = ipxe.efi
 pxe_config_template = $pybasedir/drivers/modules/ipxe_config.template
 uefi_pxe_config_template = $pybasedir/drivers/modules/ipxe_config.template
+{% if ironic_pxe_filter_enabled | bool %}
+ipxe_fallback_script = inspector.ipxe
+{% endif %}
 {% endif %}
 
 tftp_server = {{ ironic_tftp_server_address }}
 kernel_append_params = {{ ironic_pxe_append_params | default(ironic_kernel_append_params) }}
 tftp_root = {{ ironic_tftpd_root }}
 tftp_master_path = {{ ironic_tftpd_root }}/master_images
+
+[pxe_filter]
+dhcp_hostsdir = /etc/ironic/dhcp-hostsdir
 
 [seamicro]
 

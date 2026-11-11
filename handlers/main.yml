@@ -24,7 +24,7 @@
     state: restarted
     enabled: true
     daemon_reload: true
-  with_list: "{{ filtered_ironic_services }}"
+  with_list: "{{ filtered_ironic_services | rejectattr('state', 'eq', 'absent') }}"
   listen:
     - "venv changed"
     - "systemd service changed"
@@ -44,9 +44,9 @@
     state: restarted
   failed_when: false
 
-- name: Restart ironic-inspector-dnsmasq
+- name: Restart ironic-dnsmasq
   ansible.builtin.service:
-    name: "ironic-inspector-dnsmasq"
+    name: "ironic-dnsmasq"
     state: restarted
   failed_when: false
 
@@ -60,6 +60,16 @@
   until: _restart is success
   retries: 5
   delay: 2
+  when:
+    - >-
+      (
+        (ironic_services['ironic-conductor']['group'] in group_names) and
+        ((ironic_ipxe_enabled | bool) or (ironic_enable_web_server_for_images | bool))
+      ) or (
+        (ironic_services['ironic-pxe-filter']['group'] in group_names) and
+        (ironic_services['ironic-pxe-filter']['service_en'] | bool) and
+        (ironic_dnsmasq_boot_mode == 'http')
+      )
   listen:
     - "venv changed"
     - "cert installed"

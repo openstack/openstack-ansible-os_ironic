@@ -20,9 +20,12 @@
     mode: "0644"
     owner: root
     group: root
-  loop: "{{ ironic_inspector_apparmor_local }}"
+  loop: "{{ ironic_apparmor_local }}"
   loop_control:
     label: "{{ item['profile'] }}"
   when:
     - item.condition | default(true)
   notify: Reload apparmor
+
+- name: Flush handlers to reload apparmor before services start
+  ansible.builtin.meta: flush_handlers

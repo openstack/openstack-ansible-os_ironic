@@ -60,53 +60,24 @@ ironic_uefi_modules:
 ironic_tftpd_service_name: tftpd-hpa
 ironic_tftpd_root: /tftpboot
 
-ironic_inspector_distro_packages:
-  - libxml2-dev
-  - pxelinux
-  - syslinux
-  - syslinux-common
-  - syslinux-efi
-  - libxslt1-dev
-  - libpq-dev
-  - python3-yaml
-  - ipmitool
-
-ironic_inspector_http_distro_packages:
+ironic_http_distro_packages:
   - nginx
 
-ironic_inspector_isc_dhcp_distro_packages:
-  - tftpd-hpa
-  - isc-dhcp-server
-
-ironic_inspector_dnsmasq_distro_packages:
+ironic_dnsmasq_distro_packages:
   - dnsmasq
-
-ironic_inspector_standalone_distro_packages:
-  - isc-dhcp-server
-
-ironic_inspector_devel_distro_packages:
-  - git
-  - libffi-dev
-  - libsystemd-dev
-
-ironic_inspector_library_modules_paths:
-  - "/usr/lib/PXELINUX/pxelinux.0"
-  - "/usr/lib/PXELINUX/lpxelinux.0"
-  - "/usr/lib/syslinux/modules/efi64/chain.c32"
-  - "/usr/lib/syslinux/modules/bios/ldlinux.c32"
-  - "/usr/lib/syslinux/modules/efi64/ldlinux.e64"
 
 ironic_nginx_conf_path: "sites-available"
 ironic_grub_dir: "/tftpboot/grub"
 
 _ironic_ssl_truststore_location: /etc/ssl/certs/ca-certificates.crt
 
-ironic_inspector_apparmor_local:
+ironic_apparmor_local:
   - profile: "usr.sbin.dnsmasq"
     content: |
-        /etc/ironic-inspector/inspector-dnsmasq.conf r,
-        /var/lib/ironic-inspector/inspector-dnsmasq.leases wr,
-        /etc/ironic-inspector/dhcp-hostsdir/* wr,
-        /etc/ironic-inspector/dhcp-hostsdir/ wr,
-        /etc/ironic-inspector/dhcp-hostsdir r,
-    condition: "{{ ironic_services['ironic-inspector']['group'] in group_names }}"
+        /etc/ironic/ironic-dnsmasq.conf r,
+        /run/ironic-dnsmasq.pid wr,
+        /var/lib/ironic/ironic-dnsmasq.leases wr,
+        /etc/ironic/dhcp-hostsdir/* wr,
+        /etc/ironic/dhcp-hostsdir/ wr,
+        /etc/ironic/dhcp-hostsdir r,
+    condition: "{{ (ironic_services['ironic-dnsmasq']['group'] in group_names) and (ironic_services['ironic-dnsmasq']['service_en'] | bool) }}"

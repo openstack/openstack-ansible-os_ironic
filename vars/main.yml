@@ -18,11 +18,6 @@ _ironic_api_is_first_play_host: >-
     (ironic_services['ironic-api']['group'] in group_names and
       inventory_hostname == (groups[ironic_services['ironic-api']['group']] | select('in', ansible_play_hosts)) | first) | bool
   }}
-_ironic_inspector_is_first_play_host: >-
-  {{
-    (ironic_services['ironic-inspector']['group'] in group_names and
-      inventory_hostname == (groups[ironic_services['ironic-inspector']['group']] | select('in', ansible_play_hosts)) | first) | bool
-  }}
 _ironic_oslomsg_rpc_vhost_conf: >-
   {{
     (ironic_oslomsg_rpc_vhost is string) | ternary(
@@ -32,11 +27,6 @@ _ironic_oslomsg_notify_vhost_conf: >-
   {{
     (ironic_oslomsg_notify_vhost is string) | ternary(
       ironic_oslomsg_notify_vhost, ironic_oslomsg_notify_vhost | selectattr('state', 'eq', 'present') | map(attribute='name') | first)
-  }}
-_ironic_inspector_oslomsg_rpc_vhost_conf: >-
-  {{
-    (ironic_inspector_oslomsg_rpc_vhost is string) | ternary(
-      ironic_inspector_oslomsg_rpc_vhost, ironic_inspector_oslomsg_rpc_vhost | selectattr('state', 'eq', 'present') | map(attribute='name') | first)
   }}
 # This special list brings together all of the package installations into one
 # task to save time.
@@ -166,145 +156,65 @@ ironic_packages_list: |-
   {%-     set package_list = package_list + ironic_conductor_standalone_distro_packages %}
   {%-   endif %}
   {%- endif %}
-  {%- if ironic_inspector_dhcp_type == "dnsmasq" %}
-  {%-   set package_list = package_list + ironic_inspector_dnsmasq_distro_packages %}
-  {%- else %}
-  {%-   set package_list = package_list + ironic_inspector_isc_dhcp_distro_packages %}
-  {%- endif %}
-  {%- if ironic_inspector_boot_mode == "http" %}
-  {%-   set package_list = package_list + ironic_inspector_http_distro_packages %}
+  {%- if (ironic_services['ironic-dnsmasq']['group'] in group_names) and (ironic_services['ironic-dnsmasq']['service_en'] | bool) %}
+  {%-   set package_list = package_list + ironic_dnsmasq_distro_packages %}
+  {%-   if ironic_dnsmasq_boot_mode == "http" %}
+  {%-     set package_list = package_list + ironic_http_distro_packages %}
+  {%-   endif %}
   {%- endif %}
   {%- if 'ipmitool-socat' in (filtered_ironic_drivers | json_query('[*].console') | unique) %}
   {%-   set package_list = package_list + ironic_ipmitool_socat_distro_packages %}
   {%- endif %}
-  {{- package_list -}}
+  {{- package_list | unique -}}
 
-ironic_service_user_list: >
-  {%- set service_user_list = [] %}
-  {%- if ironic_services['ironic-api']['group'] in group_names %}
-  {%-   set _ = service_user_list.append(
-          {
-            'name': ironic_service_user_name,
-            'password': ironic_service_password,
-            'role': ironic_service_role_names
-          }
-        )
-  %}
-  {%- endif %}
-  {%- if ironic_services['ironic-inspector']['group'] in group_names %}
-  {%-   set _ = service_user_list.append(
-          {
-            'name': ironic_inspector_service_user_name,
-            'password': ironic_inspector_service_password,
-            'role': ironic_inspector_service_role_names
-          }
-        )
-  %}
-  {%- endif %}
-  {{- service_user_list -}}
+ironic_service_user_list:
+  - name: "{{ ironic_service_user_name }}"
+    password: "{{ ironic_service_password }}"
+    role: "{{ ironic_service_role_names }}"
+  - name: "{{ ironic_inspector_service_user_name | default('ironic-inspector') }}"
+    password: "{{ ironic_inspector_service_password | default('') }}"
+    state: absent
 
-ironic_service_endpoint_list: >
-  {%- set service_endpoint_list = [] %}
-  {%- if ironic_services['ironic-api']['group'] in group_names %}
-  {%-   set _ = service_endpoint_list.append(
-          {
-            'service': ironic_service_name,
-            'interface': 'public',
-            'url': ironic_service_publicurl
-          }
-        )
-  %}
-  {%-   set _ = service_endpoint_list.append(
-          {
-            'service': ironic_service_name,
-            'interface': 'internal',
-            'url': ironic_service_internalurl
-          }
-        )
-  %}
-  {%-   set _ = service_endpoint_list.append(
-          {
-            'service': ironic_service_name,
-            'interface': 'admin',
-            'url': ironic_service_adminurl
-          }
-        )
-  %}
-  {%- endif %}
-  {%- if ironic_services['ironic-inspector']['group'] in group_names %}
-  {%-   set _ = service_endpoint_list.append(
-          {
-            'service': ironic_inspector_service_name,
-            'interface': 'public',
-            'url': ironic_inspector_service_publicurl
-          }
-        )
-  %}
-  {%-   set _ = service_endpoint_list.append(
-          {
-            'service': ironic_inspector_service_name,
-            'interface': 'internal',
-            'url': ironic_inspector_service_internalurl
-          }
-        )
-  %}
-  {%-   set _ = service_endpoint_list.append(
-          {
-            'service': ironic_inspector_service_name,
-            'interface': 'admin',
-            'url': ironic_inspector_service_adminurl
-          }
-        )
-  %}
-  {%- endif %}
-  {{- service_endpoint_list -}}
+ironic_service_endpoint_list:
+  - service: "{{ ironic_service_name }}"
+    interface: public
+    url: "{{ ironic_service_publicurl }}"
 
-ironic_service_catalog_list: >
-  {%- set service_catalog_list = [] %}
-  {%- if ironic_services['ironic-api']['group'] in group_names %}
-  {%-   set _ = service_catalog_list.append(
-          {
-            'name': ironic_service_name,
-            'type': ironic_service_type,
-            'description': ironic_service_description
-          }
-        )
-  %}
-  {%- endif %}
-  {%- if ironic_services['ironic-inspector']['group'] in group_names %}
-  {%-   set _ = service_catalog_list.append(
-          {
-            'name': ironic_inspector_service_name,
-            'type': ironic_inspector_service_type,
-            'description': ironic_inspector_service_description
-          }
-        )
-  %}
-  {%- endif %}
-  {{- service_catalog_list -}}
+  - service: "{{ ironic_service_name }}"
+    interface: internal
+    url: "{{ ironic_service_internalurl }}"
+
+  - service: "{{ ironic_service_name }}"
+    interface: admin
+    url: "{{ ironic_service_adminurl }}"
+
+
+ironic_service_catalog_list:
+  - name: "{{ ironic_service_name }}"
+    type: "{{ ironic_service_type }}"
+    description: "{{ ironic_service_description }}"
+  - name: "{{ ironic_inspector_service_name | default('ironic-inspector') }}"
+    type: "{{ ironic_inspector_service_type | default('baremetal-introspection') }}"
+    state: absent
 
 filtered_ironic_services: |-
   {% set services = [] %}
   {% for key, value in ironic_services.items() %}
   {%   if (value['group'] in group_names) and
           (('service_en' not in value) or
-           ('service_en' in value and value['service_en'])) and
+           ('service_en' in value and value['service_en']) or
+           (value.get('state') == 'absent')) and
            not ('wsgi_app' in value and value['wsgi_app']) %}
   {%     set _ = value.update(
            {
              'service_key': key,
              'enabled': value['enabled'] | default(true),
              'state': value['state'] | default('started'),
-             'config_overrides': value.init_config_overrides
+             'config_overrides': value.get('init_config_overrides', {})
            }
          )
   %}
-  {%     set _ = value.pop('init_config_overrides') %}
-  {# Note (noonedeadpunk): The following if statement is added for backwards compatibility #}
-  {# As up to train release ironic role didn't have 'execstarts' in ironic_services keys #}
-  {%     if ('execstarts' not in value) %}
-  {%       set _ = value.update({'execstarts': value.program_override | default(ironic_bin ~ '/' ~ value.service_name)}) %}
-  {%     endif %}
+  {%     set _ = value.pop('init_config_overrides', None) %}
   {%     set _ = services.append(value) %}
   {%   endif %}
   {% endfor %}
@@ -347,8 +257,6 @@ filtered_ironic_drivers: |-
 ironic_venv_packages: |-
   {%- set pkg_list = ironic_pip_packages %}
   {%- set _ = pkg_list.extend(ironic_user_pip_packages) %}
-  {%- set _ = pkg_list.extend(ironic_inspector_pip_packages) %}
-  {%- set _ = pkg_list.extend(ironic_inspector_user_pip_packages) %}
   {{- pkg_list | unique }}
 
 ironic_ipmitool_socat_distro_packages:

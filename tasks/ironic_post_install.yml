@@ -106,18 +106,6 @@
       group: "root"
       config_overrides: "{{ ironic_rootwrap_conf_overrides }}"
       config_type: "ini"
-    - src: "inspector.conf.j2"
-      dest: "/etc/ironic-inspector/ironic-inspector.conf"
-      config_overrides: "{{ ironic_inspector_conf_overrides }}"
-      config_type: "ini"
-      condition: "{{ (inventory_hostname in groups[ironic_services['ironic-inspector']['group']]) | bool }}"
-    - src: "rootwrap.conf.j2"
-      dest: "/etc/ironic-inspector/rootwrap.conf"
-      owner: "root"
-      group: "root"
-      config_overrides: "{{ ironic_inspector_rootwrap_conf_overrides }}"
-      config_type: "ini"
-      condition: "{{ (inventory_hostname in groups[ironic_services['ironic-inspector']['group']]) | bool }}"
   notify:
     - Restart ironic services
     - Restart uwsgi services

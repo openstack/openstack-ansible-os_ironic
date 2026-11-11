@@ -62,28 +62,6 @@
   tags:
     - always
 
-- name: Including osa.db_setup role
-  ansible.builtin.include_role:
-    name: openstack.osa.db_setup
-    apply:
-      tags:
-        - common-db
-        - ironic-config
-  when:
-    - _ironic_inspector_is_first_play_host
-  vars:
-    _oslodb_setup_host: "{{ ironic_inspector_db_setup_host }}"
-    _oslodb_ansible_python_interpreter: "{{ ironic_inspector_db_setup_python_interpreter }}"
-    _oslodb_setup_endpoint: "{{ ironic_inspector_galera_address }}"
-    _oslodb_setup_port: "{{ ironic_inspector_galera_port }}"
-    _oslodb_databases:
-      - name: "{{ ironic_inspector_galera_database }}"
-        users:
-          - username: "{{ ironic_inspector_galera_user }}"
-            password: "{{ ironic_inspector_container_mysql_password }}"
-  tags:
-    - always
-
 - name: Including osa.mq_setup role
   ansible.builtin.include_role:
     name: openstack.osa.mq_setup
@@ -115,10 +93,11 @@
   tags:
     - ironic-install
 
-- name: Importing ironic_inspector_apparmor tasks
-  ansible.builtin.import_tasks: ironic_inspector_apparmor.yml
+- name: Importing ironic_apparmor tasks
+  ansible.builtin.import_tasks: ironic_apparmor.yml
   when:
     - ansible_facts['distribution'] | lower == 'ubuntu'
+    - is_metal | bool
   tags:
     - ironic-config
 
@@ -140,7 +119,7 @@
     pki_install_certificates: "{{ ironic_pki_install_certificates }}"
   when:
     - ironic_backend_ssl | bool
-    - "'ironic_api' in group_names or 'ironic_inspector' in group_names"
+    - "'ironic_api' in group_names"
   tags:
     - always
 
@@ -190,12 +169,14 @@
   tags:
     - ironic-config
 
-- name: Importing ironic_inspector_pre_install tasks
-  ansible.builtin.import_tasks: ironic_inspector_pre_install.yml
+- name: Importing ironic_pxe_filter_pre_install tasks
+  ansible.builtin.import_tasks: ironic_pxe_filter_pre_install.yml
   when:
-    - inventory_hostname in groups['ironic_inspector']
+    - ironic_services['ironic-pxe-filter']['group'] in group_names
+    - ironic_services['ironic-pxe-filter']['service_en'] | bool
   tags:
-    - ironic-inspector
+    - ironic-config
+    - ironic-pxe-filter
 
 - name: Run the systemd service role
   ansible.builtin.import_role:
@@ -233,16 +214,18 @@
     _service_endpoints: "{{ ironic_service_endpoint_list }}"
     _service_catalog: "{{ ironic_service_catalog_list }}"
   when:
-    - (_ironic_api_is_first_play_host or _ironic_inspector_is_first_play_host)
+    - _ironic_api_is_first_play_host
   tags:
     - always
 
-- name: Importing ironic_inspector_post_install tasks
-  ansible.builtin.import_tasks: ironic_inspector_post_install.yml
+- name: Importing ironic_pxe_filter_post_install tasks
+  ansible.builtin.import_tasks: ironic_pxe_filter_post_install.yml
   when:
-    - inventory_hostname in groups['ironic_inspector']
+    - ironic_services['ironic-pxe-filter']['group'] in group_names
+    - ironic_services['ironic-pxe-filter']['service_en'] | bool
   tags:
-    - ironic-inspector
+    - ironic-config
+    - ironic-pxe-filter
 
 - name: Including ironic_deploy_image tasks
   ansible.builtin.include_tasks: ironic_deploy_image.yml

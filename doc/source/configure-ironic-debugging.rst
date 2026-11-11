@@ -1,6 +1,6 @@
-===================================================
-Debugging the Bare Metal (ironic) inspector service
-===================================================
+=========================================
+Debugging the Bare Metal (ironic) service
+=========================================
 
 Ironic Python Agent debug logs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

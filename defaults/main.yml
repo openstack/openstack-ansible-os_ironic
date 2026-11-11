@@ -36,9 +36,7 @@ ironic_service_setup_host_python_interpreter: >-
 ironic_package_state: "{{ package_state | default('latest') }}"
 
 ironic_git_repo: https://opendev.org/openstack/ironic
-ironic_inspector_git_repo: https://opendev.org/openstack/ironic-inspector
 ironic_git_install_branch: master
-ironic_inspector_git_install_branch: master
 ironic_upper_constraints_url: >-
   {{ requirements_git_url | default('https://releases.openstack.org/constraints/upper/' ~ requirements_git_install_branch | default('master')) }}
 ironic_git_constraints:
@@ -61,6 +59,8 @@ ironic_lock_dir: "{{ openstack_lock_dir | default('/run/lock') }}"
 
 # Ironic Program and Service names
 python_ironic_client_program_name: ironic
+ironic_pxe_filter_enabled: false
+ironic_pxe_filter_group: ironic_conductor
 ironic_services:
   ironic-api:
     group: ironic_api
@@ -77,23 +77,36 @@ ironic_services:
     service_name: ironic-conductor
     init_config_overrides: "{{ ironic_conductor_init_config_overrides }}"
     execstarts: "{{ ironic_bin }}/ironic-conductor"
-  ironic-inspector:
-    group: ironic_inspector
-    service_name: ironic-inspector
-    init_config_overrides: "{{ ironic_inspector_init_config_overrides }}"
-    execstarts: "{{ ironic_bin }}/ironic-inspector"
-  ironic-inspector-dnsmasq:
-    group: ironic_inspector
-    service_name: ironic-inspector-dnsmasq
+  ironic-pxe-filter:
+    group: "{{ ironic_pxe_filter_group }}"
+    service_name: ironic-pxe-filter
+    service_en: "{{ ironic_pxe_filter_enabled | bool }}"
+    init_config_overrides: "{{ ironic_pxe_filter_init_config_overrides }}"
+    execstarts: "{{ ironic_bin }}/ironic-pxe-filter"
+    after_targets:
+      - ironic-dnsmasq.service
+  ironic-dnsmasq:
+    group: "{{ ironic_pxe_filter_group }}"
+    service_name: ironic-dnsmasq
+    service_en: "{{ ironic_pxe_filter_enabled | bool }}"
     service_type: forking
     systemd_user_name: root
     systemd_group_name: root
-    init_config_overrides: "{{ ironic_inspector_dnsmasq_init_config_overrides }}"
-    execstarts: "/usr/sbin/dnsmasq --conf-file=/etc/ironic-inspector/inspector-dnsmasq.conf"
+    init_config_overrides: "{{ ironic_dnsmasq_init_config_overrides }}"
+    execstarts: "/usr/sbin/dnsmasq --conf-file=/etc/ironic/ironic-dnsmasq.conf --pid-file=/run/ironic-dnsmasq.pid"
     after_targets:
       - openvswitch.service
       - network.target
-    state: stopped
+  ironic-inspector:
+    group: ironic_inspector
+    service_name: ironic-inspector
+    state: absent
+    enabled: false
+  ironic-inspector-dnsmasq:
+    group: ironic_inspector
+    service_name: ironic-inspector-dnsmasq
+    state: absent
+    enabled: false
 
 ironic_service_name: ironic
 ironic_service_type: baremetal
@@ -129,24 +142,24 @@ ironic_service_role_elevated_access: true
 
 # The name of the entry in container_networks for the bmaas network
 # This is the default provisioning / inspection / cleaning network for this role
-ironic_container_network_name: "bmaas_address"
+ironic_container_network_name: "{{ ('bmaas_address' in container_networks) | ternary('bmaas_address', 'management_address') }}"
 
 # The name of the bridge on the host for the bmaas network
-ironic_bmaas_bridge: "{{ container_networks[ironic_container_network_name]['bridge'] | default('bridge_undefined') }}"
+ironic_bmaas_bridge: "{{ container_networks[ironic_container_network_name]['bridge'] | default(undef('Unable to detect bmaas bridge')) }}"
 
 # The address of this host on the bmaas network
 ironic_bmaas_address: >-
   {{
     (is_metal | default(False)) | ternary(
       ansible_facts[ironic_bmaas_bridge | replace('-','_')]['ipv4']['address'],
-      container_networks[ironic_container_network_name]['address']) | default('address_undefined')
+      container_networks[ironic_container_network_name]['address']) | default(undef('Unable to detect bmaas address'))
   }}
 # The name of the interface on the bmaas network
 # This is the bmaas bridge name on metal, or the corresponding interface name in a container
 ironic_bmaas_interface: >-
   {{
     (is_metal | default(False)) | ternary(
-      ironic_bmaas_bridge, container_networks[ironic_container_network_name]['interface']) | default('interface_undefined')
+      ironic_bmaas_bridge, container_networks[ironic_container_network_name]['interface']) | default(undef('Unable to detect bmaas interface'))
   }}
 
 # Ironic image store information
@@ -268,13 +281,6 @@ ironic_socat_port_range: "10000:10099"
 # Specific pip packages provided by the user for the ironic service
 ironic_user_pip_packages: []
 
-ironic_inspector_pip_packages:
-  - "ironic-inspector@git+{{ ironic_inspector_git_repo }}@{{ ironic_inspector_git_install_branch }}"
-  - python-ironic-inspector-client
-
-# Specific pip packages provided by the user for the ironic inspector service
-ironic_inspector_user_pip_packages: []
-
 # Memcached override
 ironic_memcached_servers: "{{ memcached_servers }}"
 
@@ -371,71 +377,10 @@ ironic_drivers_enabled:
 # extra driver types defined by user
 ironic_user_driver_types: {}
 
-ironic_inspector_developer_mode: false
-ironic_inspector_venv_python_executable: "{{ openstack_venv_python_executable | default('python2') }}"
-
-# System info
-ironic_inspector_service_setup_host: "{{ openstack_service_setup_host | default('localhost') }}"
-ironic_inspector_service_name: ironic-inspector
-ironic_inspector_service_type: baremetal-introspection
-ironic_inspector_service_description: "Ironic Baremetal Introspection Service"
-ironic_inspector_service_publicuri_proto: "{{ openstack_service_publicuri_proto | default(ironic_service_proto) }}"
-ironic_inspector_service_adminuri_proto: "{{ openstack_service_adminuri_proto | default(ironic_service_proto) }}"
-ironic_inspector_service_internaluri_proto: "{{ openstack_service_internaluri_proto | default(ironic_service_proto) }}"
-ironic_inspector_service_address: "{{ openstack_service_bind_address }}"
-ironic_inspector_service_port: 5050
-ironic_inspector_service_publicuri: "{{ ironic_inspector_service_publicuri_proto }}://{{ external_lb_vip_address }}:{{ ironic_inspector_service_port }}"
-ironic_inspector_service_publicurl: "{{ ironic_inspector_service_publicuri }}"
-ironic_inspector_service_adminuri: "{{ ironic_inspector_service_adminuri_proto }}://{{ internal_lb_vip_address }}:{{ ironic_inspector_service_port }}"
-ironic_inspector_service_adminurl: "{{ ironic_inspector_service_adminuri }}"
-ironic_inspector_service_internaluri: "{{ ironic_inspector_service_internaluri_proto }}://{{ internal_lb_vip_address }}:{{ ironic_inspector_service_port }}"
-ironic_inspector_service_internalurl: "{{ ironic_inspector_service_internaluri }}"
-ironic_inspector_service_role_names:
-  - admin
-  - service
-ironic_inspector_service_token_roles:
-  - service
-ironic_inspector_service_token_roles_required: "{{ openstack_service_token_roles_required | default(True) }}"
-ironic_inspector_service_project_name: "service"
-ironic_inspector_service_in_ldap: "{{ service_ldap_backend_enabled | default(False) }}"
-ironic_inspector_service_domain_id: default
-ironic_inspector_callback_url: >-
-  {{ ironic_inspector_service_internaluri_proto }}://{{ internal_lb_vip_address }}:{{ ironic_inspector_service_port }}/v1/continue
-
-# Database
-ironic_inspector_db_setup_host: "{{ openstack_db_setup_host | default('localhost') }}"
-ironic_inspector_db_setup_python_interpreter: >-
-  {{
-    openstack_db_setup_python_interpreter | default(
-      (ironic_inspector_db_setup_host == 'localhost') | ternary(ansible_playbook_python, ansible_facts['python']['executable']))
-  }}
-ironic_inspector_galera_address: "{{ galera_address | default('127.0.0.1') }}"
-ironic_inspector_galera_user: ironic-inspector
-ironic_inspector_galera_database: ironic_inspector
-ironic_inspector_galera_port: 3306
-ironic_inspector_galera_use_ssl: "{{ galera_use_ssl | default(False) }}"
-ironic_inspector_galera_ssl_ca_cert: "{{ galera_ssl_ca_cert | default('') }}"
-ironic_inspector_db_max_overflow: "{{ openstack_db_max_overflow | default('50') }}"
-ironic_inspector_db_max_pool_size: "{{ openstack_db_max_pool_size | default('5') }}"
-ironic_inspector_db_pool_timeout: "{{ openstack_db_pool_timeout | default('30') }}"
-ironic_inspector_db_connection_recycle_time: "{{ openstack_db_connection_recycle_time | default('600') }}"
-
-ironic_inspector_pip_install_args: "{{ pip_install_options | default('') }}"
-
 # Ironic iPXE support
 ironic_ipxe_enabled: false
 ironic_ipxe_port: 8051
 ironic_ipxe_proto: "http"
-
-# Auth
-ironic_inspector_service_user_name: "ironic_inspector"
-
-### OpenStack Services to integrate with
-# Ironic swift store information
-ironic_inspector_swift_user_name: swift-inspector
-ironic_inspector_swift_role_names:
-  - member
-  - swiftoperator
 
 # Ironic deploy images need to be uploaded to glance.
 ironic_deploy_image_glance_upload: true
@@ -468,60 +413,137 @@ ironic_deploy_image_list:
 # allow user defined extra images to upload
 ironic_extra_deploy_image_list: []
 
-# Ironic inspector
-ironic_inspector_enable_discovery: true
-ironic_inspector_openstack_db_connection_string: >-
-  mysql+pymysql://{{ ironic_inspector_galera_user }}:{{ ironic_inspector_container_mysql_password }}@{{ ironic_inspector_galera_address -}}:{{
-    ironic_inspector_galera_port }}/{{ ironic_inspector_galera_database }}?charset=utf8{%
-     if ironic_inspector_galera_use_ssl | bool %}&ssl_verify_cert=true{%
-       if ironic_inspector_galera_ssl_ca_cert | length > 0 %}&ssl_ca={{ ironic_inspector_galera_ssl_ca_cert }}{% endif %}{% endif %}
+# Ironic built-in inspection and auto-discovery
+ironic_auto_discovery_enabled: >-
+  {{
+    false | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_enable_discovery',
+      new_var_name='ironic_auto_discovery_enabled',
+      removed_in='2027.1')
+  }}
+ironic_auto_discovery_driver: "ipmi"
+ironic_inspector_add_ports: "pxe"
+ironic_inspector_keep_ports: "present"
+ironic_inspector_require_managed_boot: "{{ not (ironic_pxe_filter_enabled | bool) }}"
+ironic_inventory_data_backend: "database"
 
-# define this to adjust the inspector processing hooks
+# define this to adjust the inspector hooks
 # Example:
-# ironic_inspector_processing_hooks: "$default_processing_hooks,lldp_basic,local_link_connection"
+# ironic_inspector_hooks: "$default_hooks,parse-lldp,local-link-connection"
 
-# pass additional kernel paramters to the deploy image
-ironic_inspector_extra_callback_parameters: ""
+ironic_inspection_callback_url: >-
+  {{
+    (ironic_service_internaluri ~ '/v1/continue_inspection') | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_callback_url',
+      new_var_name='ironic_inspection_callback_url',
+      removed_in='2027.1')
+  }}
 
-# Ironic inspector dhcp
-ironic_inspector_dhcp_address: "{{ ironic_bmaas_address }}"
-ironic_inspector_dhcp_pool_range: 192.168.0.51 192.168.0.150
-ironic_inspector_dhcp_subnet: 192.168.0.0/22
-ironic_inspector_dhcp_subnet_mask: 255.255.252.0
-ironic_insepctor_dhcp_enable_gateway: true
-ironic_inspector_dhcp_gateway: 192.168.0.1
-ironic_inspector_dhcp_enable_nameservers: true
-ironic_inspector_dhcp_nameservers: 192.168.0.1
-ironic_inspector_dhcp_lease_time: 600
+# pass additional kernel parameters to the inspection image
+ironic_inspection_extra_kernel_params: >-
+  {{
+    '' | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_extra_callback_parameters',
+      new_var_name='ironic_inspection_extra_kernel_params',
+      removed_in='2027.1')
+  }}
 
-ironic_inspector_dhcp_type: dnsmasq # isc_dhcp
-ironic_inspector_boot_mode: http # tftp
-ironic_inspector_pxe_boot_mode: "{{ ironic_inspector_boot_mode }}"
+# pxe boot parameters for unmanaged inspection
+ironic_inspection_pxe_append_params: >-
+  {{
+    'ipa-debug=1 systemd.journald.forward_to_console=yes' | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_pxe_append_params',
+      new_var_name='ironic_inspection_pxe_append_params',
+      removed_in='2027.1')
+  }}
 
-ironic_inspector_dhcp_interface: "{{ ironic_bmaas_interface }}"
-ironic_inspector_valid_interfaces: internal,public
+# Ironic dnsmasq and PXE filter settings for unmanaged inspection
+ironic_dnsmasq_address: >-
+  {{
+    ironic_bmaas_address | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_address',
+      new_var_name='ironic_dnsmasq_address',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_dhcp_range: >-
+  {{
+    '192.168.0.51 192.168.0.150' | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_pool_range',
+      new_var_name='ironic_dnsmasq_dhcp_range',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_enable_gateway: >-
+  {{
+    true | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_enable_gateway',
+      new_var_name='ironic_dnsmasq_enable_gateway',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_gateway: >-
+  {{
+    '192.168.0.1' | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_gateway',
+      new_var_name='ironic_dnsmasq_gateway',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_enable_nameservers: >-
+  {{
+    true | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_enable_nameservers',
+      new_var_name='ironic_dnsmasq_enable_nameservers',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_nameservers: >-
+  {{
+    '192.168.0.1' | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_nameservers',
+      new_var_name='ironic_dnsmasq_nameservers',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_netmask: >-
+  {{
+    '' | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_subnet_mask',
+      new_var_name='ironic_dnsmasq_netmask',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_lease_time: >-
+  {{
+    600 | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_lease_time',
+      new_var_name='ironic_dnsmasq_lease_time',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_boot_mode: >-
+  {{
+    'http' | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_boot_mode',
+      new_var_name='ironic_dnsmasq_boot_mode',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_interface: >-
+  {{
+    ironic_bmaas_interface | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dhcp_interface',
+      new_var_name='ironic_dnsmasq_interface',
+      removed_in='2027.1')
+  }}
 
-### Config Overrides
-ironic_inspector_conf_overrides: {}
-ironic_inspector_rootwrap_conf_overrides: {}
-ironic_inspector_init_config_overrides: {}
-ironic_inspector_dnsmasq_init_config_overrides: {}
-# pxe boot
-ironic_inspector_pxe_append_params: "ipa-debug=1 systemd.journald.forward_to_console=yes" # ipa-inspection-collectors=default,logs,extra_hardware
-
-ironic_inspector_pxe_filter: dnsmasq # iptables
-
-ironic_inspector_oslomsg_rpc_host_group: "{{ oslomsg_rpc_host_group | default('rabbitmq_all') }}"
-ironic_inspector_oslomsg_rpc_setup_host: "{{ (ironic_oslomsg_rpc_host_group in groups) | ternary(groups[ironic_oslomsg_rpc_host_group][0], 'localhost') }}"
-ironic_inspector_oslomsg_rpc_transport: "{{ oslomsg_rpc_transport | default('rabbit') }}"
-ironic_inspector_oslomsg_rpc_servers: "{{ oslomsg_rpc_servers | default('127.0.0.1') }}"
-ironic_inspector_oslomsg_rpc_port: "{{ oslomsg_rpc_port | default('5672') }}"
-ironic_inspector_oslomsg_rpc_use_ssl: "{{ oslomsg_rpc_use_ssl | default(False) }}"
-ironic_inspector_oslomsg_rpc_userid: "{{ ironic_oslomsg_rpc_userid }}"
-ironic_inspector_oslomsg_rpc_password: "{{ ironic_oslomsg_rpc_password }}"
-ironic_inspector_oslomsg_rpc_vhost: "{{ ironic_oslomsg_rpc_vhost }}"
-ironic_inspector_oslomsg_rpc_ssl_version: "{{ oslomsg_rpc_ssl_version | default('TLSv1_2') }}"
-ironic_inspector_oslomsg_rpc_ssl_ca_file: "{{ oslomsg_rpc_ssl_ca_file | default('') }}"
+### Init Config Overrides for PXE filter and dnsmasq
+ironic_pxe_filter_init_config_overrides: >-
+  {{
+    {} | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_init_config_overrides',
+      new_var_name='ironic_pxe_filter_init_config_overrides',
+      removed_in='2027.1')
+  }}
+ironic_dnsmasq_init_config_overrides: >-
+  {{
+    {} | openstack.osa.deprecated(
+      old_var_name='ironic_inspector_dnsmasq_init_config_overrides',
+      new_var_name='ironic_dnsmasq_init_config_overrides',
+      removed_in='2027.1')
+  }}
 
 ###
 ### Backend TLS

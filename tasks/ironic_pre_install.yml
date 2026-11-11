@@ -40,11 +40,9 @@
   with_items:
     - { path: "/openstack/venvs", mode: "0755", owner: "root", group: "root" }
     - { path: "/etc/ironic" }
-    - path: "/etc/ironic-inspector"
-      condition: "{{ (inventory_hostname in groups[ironic_services['ironic-inspector']['group']]) }}"
     - { path: "/etc/ironic/rootwrap.d" }
-    - path: "/etc/ironic-inspector/rootwrap.d"
-      condition: "{{ (inventory_hostname in groups[ironic_services['ironic-inspector']['group']]) }}"
+    - path: "/etc/ironic/dhcp-hostsdir"
+      condition: "{{ (ironic_services['ironic-pxe-filter']['group'] in group_names) and (ironic_services['ironic-pxe-filter']['service_en'] | bool) }}"
     - { path: "/etc/sudoers.d", mode: "0750", owner: "root", group: "root" }
     - { path: "/var/log/ironic" }
     - { path: "{{ ironic_system_home_folder }}" }
@@ -53,6 +51,14 @@
     - { path: "{{ ironic_system_home_folder }}/master_images" }
     - { path: "{{ ironic_system_home_folder }}/cache/api", mode: "0700" }
     - path: "{{ ironic_tftpd_root }}/pxelinux.cfg"
-      condition: "{{ (inventory_hostname in groups[ironic_services['ironic-conductor']['group']]) | bool }}"
+      condition: >-
+        {{
+          (ironic_services['ironic-conductor']['group'] in group_names) or
+          ((ironic_services['ironic-pxe-filter']['group'] in group_names) and (ironic_services['ironic-pxe-filter']['service_en'] | bool))
+        }}
     - path: "{{ ironic_http_root }}"
-      condition: "{{ (inventory_hostname in groups[ironic_services['ironic-conductor']['group']]) | bool }}"
+      condition: >-
+        {{
+          (ironic_services['ironic-conductor']['group'] in group_names) or
+          ((ironic_services['ironic-pxe-filter']['group'] in group_names) and (ironic_services['ironic-pxe-filter']['service_en'] | bool))
+        }}

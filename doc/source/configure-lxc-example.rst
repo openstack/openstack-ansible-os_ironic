@@ -58,7 +58,7 @@ Address               Purpose
 10.88.104.0 to .10    Reserve for potential physical routers / SVI
 10.88.104.11 to .29   Control plane Ironic container interfaces
 10.88.104.64 to .95   Neutron DHCP allocation pool in Ironic_Network
-10.88.104.96 to .127  Ironic Inspector DHCP pool range
+10.88.104.96 to .127  Ironic dnsmasq DHCP pool range (unmanaged inspection)
 10.88.104.128 to .254 Static IPs manually assigned to IPMI/iDRAC
 ===================== ==============================================
 
@@ -73,9 +73,9 @@ subnet is to be made routable in the future. A small number of addresses
 are then reserved for the ``bmaas`` network to connect to the Ironic
 containers in the control plane, and the remainder of the addresses
 are shared between a neutron network for provisioning, a range for
-Ironic Inspector to allocate with DHCP and finally a block of
-addresses for the IPMI (or other protocol) management ports
-of the Ironic nodes.
+Ironic dnsmasq to allocate with DHCP during unmanaged inspection and
+finally a block of addresses for the IPMI (or other protocol) management
+ports of the Ironic nodes.
 
 .. note::
   This example will use VLAN ID 3003 for the ``bmaas`` network but
@@ -118,8 +118,9 @@ be a maximum of 127 server BMC interfaces in the range 10.88.104.128/25.
 The maxiumum number of servers that can be simultanously provisioned is
 determined by the address allocation to the Neutron DHCP pool.
 
-The maximum number of servers that can be simultanously inspected is
-determined by the address allocation to the Ironic Inspector DHCP pool.
+The maximum number of servers that can be simultanously inspected (when using
+unmanaged inspection) is determined by the address allocation to the Ironic
+dnsmasq DHCP pool.
 
 To increase the size of the deployment, the size of the ``bmaas``
 subnet should be increased and the addresses allocated to meet the
@@ -190,7 +191,6 @@ The hosts for the Ironic control plane containers are assigned.
         group_binds:
           - ironic_api_container
           - ironic_compute_container
-          - ironic_inspector_container
 
   # ironic API and conductor
   ironic-infra_hosts:
@@ -203,11 +203,6 @@ The hosts for the Ironic control plane containers are assigned.
     infra1: *_infra1_
     infra2: *_infra2_
     infra3: *_infra3_
-
-  # Ironic-inspector can only support a single instance at the moment
-  # High availability for ironic-inspector is not yet implemented
-  ironic-inspector_hosts:
-    infra1: *_infra1_
 
 .. note::
   This example uses YAML Anchors to simplify ``openstack_user_config.yml``
@@ -452,28 +447,25 @@ In ``/etc/openstack_deploy/user_variables_ironic.yml``
     DEFAULT:
       enabled_console_interfaces: "ipmitool-socat,no-console"
 
-  ## IRONIC INSPECTOR ##
+  ## IRONIC INSPECTION ##
 
-  # Direct Inspector to callback directly to deploying ironic container (via BMAAS network)
+  # Enable ironic-pxe-filter and ironic-dnsmasq if unmanaged inspection is needed
+  ironic_pxe_filter_enabled: true
+
+  # Direct IPA inspection to callback directly to deploying ironic container (via BMAAS network)
   # instead of going via HAProxy on mgmt network. Only applies when bmaas network is isolated.
-  ironic_inspector_callback_url: "{{ ironic_inspector_service_internaluri_proto }}://{{ container_networks['bmaas_address']['address'] }}:{{ ironic_inspector_service_port }}/v1/continue"
+  ironic_inspection_callback_url: "{{ ironic_service_internaluri_proto }}://{{ container_networks['bmaas_address']['address'] }}:{{ ironic_service_port }}/v1/continue_inspection"
 
   # Add ipa-insecure=1 to kernel parameters
-  # Needed when inspector is available over https with self-signed cert.
-  ironic_inspector_extra_callback_parameters: "ipa-collect-lldp=1 ipa-insecure=1"
+  # Needed when ironic is available over https with self-signed cert.
+  ironic_inspection_extra_kernel_params: "ipa-collect-lldp=1 ipa-insecure=1"
 
-  # Ensure inspector API (using uwsgi) listens on br-bmaas for agent callbacks
-  # as well as the mgmt interface for the loadbalancer
-  ironic_inspector_service_address: "0.0.0.0"
+  # dnsmasq/dhcp information for unmanaged inspection
+  ironic_dnsmasq_dhcp_range: 10.88.104.96 10.88.104.127
+  ironic_dnsmasq_enable_gateway: false
+  ironic_dnsmasq_enable_nameservers: false
 
-  # dnsmasq/dhcp information for inspector
-  ironic_inspector_dhcp_pool_range: 10.88.104.96 10.88.104.127
-  ironic_inspector_dhcp_subnet: 10.88.104.0/24
-  ironic_inspector_dhcp_subnet_mask: 255.255.255.0
-  ironic_inspector_dhcp_enable_gateway: false
-  ironic_inspector_dhcp_enable_nameservers: false
-
-  ironic_inspector_dhcp_interface: eth15   # connected to br-bmaas on the host
+  ironic_dnsmasq_interface: eth15   # connected to br-bmaas on the host
 
 Deploy Neutron changes
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -495,15 +487,15 @@ to the ironic compute containers.
 Deploy changes to HAProxy
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This will bring up the required Ironic, Inspector, and console
+This will bring up the required Ironic and console
 endpoints.
 
 .. code-block:: bash
 
   openstack-ansible openstack.osa.haproxy --tags haproxy_server-config
 
-Deploy the Ironic and Inspector services
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Deploy the Ironic services
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
